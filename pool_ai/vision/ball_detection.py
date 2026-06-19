@@ -11,6 +11,10 @@ from pool_ai import config
 
 logger = logging.getLogger(__name__)
 
+# Minimum distance from any image edge for a valid ball centre.
+# Balls detected within this margin are almost certainly reflections or cushion artefacts.
+_BORDER_MARGIN = config.BORDER_THICKNESS + config.BALL_RADIUS
+
 
 @dataclass
 class DetectedBall:
@@ -33,18 +37,107 @@ def detect_balls(warped_image: np.ndarray) -> List[DetectedBall]:
     yellow = _detect_color_balls(hsv, config.HSV_YELLOW_LOWER, config.HSV_YELLOW_UPPER, "yellow", config.MIN_AREA_YELLOW, config.MAX_AREA_BALL)
     white  = _detect_color_balls(hsv, config.HSV_WHITE_LOWER,  config.HSV_WHITE_UPPER,  "white",  config.MIN_AREA_WHITE,  config.MAX_AREA_BALL)
 
-    if not white:
-        logger.info("Standard white-ball detection found nothing — trying Hough fallback")
+    h, w = warped_image.shape[:2]
+
+    # Filter white candidates to remove border-area false positives
+    best_white = select_white_ball(white, image_width=w, image_height=h)
+    if best_white is not None:
+        white = [best_white]
+    else:
+        # No valid white ball from HSV — try Hough
+        logger.info("Trying Hough fallback for white ball")
         other_centers = [b.center for b in red + yellow]
         fallback = detect_white_ball_enhanced(hsv, other_centers)
-        if fallback:
+        if fallback and _is_inside_margin(fallback.center, w, h):
             white = [fallback]
             logger.info("Hough fallback found white ball at %s", fallback.center)
         else:
+            white = []
             logger.warning("White ball not detected by any method")
 
     logger.info("Detected: %d red, %d yellow, %d white", len(red), len(yellow), len(white))
     return red + yellow + white
+
+
+def _is_inside_margin(center: Tuple[float, float], w: int, h: int) -> bool:
+    margin = _BORDER_MARGIN
+    return (margin <= center[0] <= w - margin and
+            margin <= center[1] <= h - margin)
+
+
+def select_white_ball(
+    white_candidates: List["DetectedBall"],
+    image_width: int = config.TABLE_WIDTH,
+    image_height: int = config.TABLE_HEIGHT,
+) -> Optional["DetectedBall"]:
+    """
+    From a list of white ball candidates, return the best one.
+
+    Filters out candidates within the border margin (false positives from
+    cushion reflections). If multiple valid candidates remain, keeps the
+    highest-confidence one.
+
+    Returns None if no valid candidate survives filtering.
+    """
+    margin = _BORDER_MARGIN
+    valid = [
+        b for b in white_candidates
+        if (margin <= b.center[0] <= image_width  - margin and
+            margin <= b.center[1] <= image_height - margin)
+    ]
+
+    if not valid:
+        logger.warning(
+            "All %d white ball candidates were within the border margin (false positives). "
+            "Will fall back to manual selection.",
+            len(white_candidates),
+        )
+        return None
+
+    if len(valid) > 1:
+        valid.sort(key=lambda b: b.confidence, reverse=True)
+        logger.warning(
+            "Multiple valid white ball candidates — keeping highest-confidence at %s",
+            valid[0].center,
+        )
+
+    return valid[0]
+
+
+def pick_white_ball_manually(warped_image: np.ndarray) -> Optional[Tuple[float, float]]:
+    """
+    Open a cv2 window and ask the user to click the white ball.
+
+    Returns (x, y) of the click, or None if the user closes without clicking.
+    Only called when automatic detection fails or is ambiguous.
+    """
+    clicked: list = []
+    display = warped_image.copy()
+    window = "White ball not found — click it (any key to confirm, Q to skip)"
+
+    def _on_click(event, x, y, flags, param):
+        if event == cv2.EVENT_LBUTTONDOWN:
+            clicked.clear()
+            clicked.append((float(x), float(y)))
+            # Draw a marker so the user can see their click
+            tmp = warped_image.copy()
+            cv2.circle(tmp, (x, y), config.BALL_RADIUS, (0, 255, 0), 2)
+            cv2.circle(tmp, (x, y), 3, (0, 255, 0), -1)
+            cv2.imshow(window, tmp)
+
+    cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+    cv2.imshow(window, display)
+    cv2.setMouseCallback(window, _on_click)
+
+    while True:
+        key = cv2.waitKey(20) & 0xFF
+        if key == ord("q"):
+            break
+        if key != 255 and clicked:  # any key other than q confirms
+            break
+
+    cv2.destroyWindow(window)
+    return clicked[0] if clicked else None
 
 
 def detect_white_ball_enhanced(

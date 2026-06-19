@@ -173,6 +173,98 @@ def surface_to_jpeg_bytes(surface: "pygame.Surface", quality: int = 85) -> bytes
     return buf.getvalue()
 
 
+def animate_simulation(
+    game_state: GameState,
+    shot_result: ShotResult,
+    fps: int = 60,
+    speed_multiplier: int = 3,
+    window_title: str = "Pool AI — Shot Replay",
+) -> None:
+    """
+    Animate the frame_history of a shot result in a Pygame window.
+
+    speed_multiplier: advance this many physics frames per display frame
+    (1 = real-time 60fps, 3 = 3× speed, etc.)
+    Press Q or close to exit early.
+    """
+    import pygame
+    from pool_ai.visualization import overlays
+
+    frame_history = shot_result.outcome.frame_history
+    if not frame_history:
+        logger.warning("No frame history recorded — cannot animate")
+        return
+
+    init_pygame()
+    screen = pygame.display.set_mode(
+        (game_state.table_width, game_state.table_height)
+    )
+    pygame.display.set_caption(window_title)
+    clock = pygame.time.Clock()
+
+    # Build a lookup of ball colours by id
+    colour_map = {b.id: b.color for b in game_state.balls}
+    radius = int(config.BALL_RADIUS)
+
+    # Track which balls have been potted (disappear from frame_history)
+    all_ids = set(colour_map.keys())
+
+    frame_idx = 0
+    running = True
+    while running and frame_idx < len(frame_history):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_q, pygame.K_ESCAPE):
+                running = False
+
+        # Draw table background
+        screen.fill(_FELT_GREEN)
+        b = game_state.border_thickness
+        w, h = game_state.table_width, game_state.table_height
+        pygame.draw.rect(screen, _CUSHION, (0, 0, w, h), b)
+
+        # Pockets
+        for pocket in game_state.pockets:
+            pygame.draw.circle(
+                screen, _POCKET_BLACK,
+                (int(pocket.position[0]), int(pocket.position[1])),
+                int(pocket.radius),
+            )
+
+        # Balls at current frame
+        positions = frame_history[frame_idx]
+        for ball_id, (x, y) in positions.items():
+            colour = _BALL_COLOURS.get(colour_map.get(ball_id, ""), (180, 180, 180))
+            pygame.draw.circle(screen, colour, (int(x), int(y)), radius)
+            pygame.draw.circle(screen, (0, 0, 0), (int(x), int(y)), radius, 1)
+
+        # HUD — frame counter and shot info
+        font = pygame.font.SysFont("monospace", 13)
+        info = font.render(
+            f"angle={shot_result.candidate.angle_deg:.1f}°  "
+            f"power={shot_result.candidate.power:.0f}  "
+            f"frame {frame_idx}/{len(frame_history)}",
+            True, (220, 220, 220),
+        )
+        screen.blit(info, (8, 8))
+
+        pygame.display.flip()
+        clock.tick(fps)
+        frame_idx += speed_multiplier
+
+    # Hold final frame until user closes
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_q, pygame.K_ESCAPE):
+                running = False
+        clock.tick(30)
+
+    pygame.quit()
+
+
 def display_result(
     game_state: GameState,
     ranked_shots: List[ShotResult],

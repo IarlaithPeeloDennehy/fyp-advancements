@@ -63,6 +63,23 @@ def run_pipeline(args: argparse.Namespace) -> None:
         logger.error("No balls detected — check the image or use --manual-homography")
         sys.exit(1)
 
+    # ── 3b. White ball fallback: manual click if auto detection failed ───────
+    from pool_ai.vision.ball_detection import pick_white_ball_manually, DetectedBall
+    white_balls = [b for b in detected if b.color == "white"]
+    if not white_balls:
+        logger.warning("White ball not found automatically — opening manual selection window")
+        click = pick_white_ball_manually(warped)
+        if click is None:
+            logger.error("No white ball selected — cannot continue")
+            sys.exit(1)
+        import math
+        manual_white = DetectedBall(
+            center=click, color="white",
+            area=math.pi * config.BALL_RADIUS ** 2, confidence=1.0,
+        )
+        detected.append(manual_white)
+        logger.info("White ball set manually at %s", click)
+
     # ── 4. Build game state ──────────────────────────────────────────────────
     try:
         game_state = build_game_state(detected)
@@ -114,16 +131,32 @@ def run_pipeline(args: argparse.Namespace) -> None:
         _save_image(game_state, ranked, args.output)
 
     if not args.no_display:
-        # Re-run best shot with trajectory recording for visualisation
         from pool_ai.simulation.physics import run_simulation_to_completion
-        best = ranked[0]
-        outcome_with_trail = run_simulation_to_completion(
-            game_state, best.candidate.velocity, record_trajectory=True
-        )
-        best.outcome = outcome_with_trail
+        from pool_ai.visualization.renderer import animate_simulation, display_result
 
-        from pool_ai.visualization.renderer import display_result
-        display_result(game_state, ranked)
+        best = ranked[0]
+
+        # Re-run best shot recording every frame for animation
+        logger.info("Re-running best shot for visual replay…")
+        outcome_with_frames = run_simulation_to_completion(
+            game_state,
+            best.candidate.velocity,
+            record_trajectory=True,
+            record_frames=True,
+        )
+        best.outcome = outcome_with_frames
+
+        # First: animate the ball paths
+        animate_simulation(
+            game_state,
+            best,
+            fps=60,
+            speed_multiplier=args.replay_speed,
+        )
+
+        # Then: static summary view with rankings
+        if not args.skip_summary:
+            display_result(game_state, ranked)
 
 
 def _save_image(game_state, ranked, output_path: str) -> None:
@@ -150,6 +183,8 @@ def main() -> None:
     parser.add_argument("--manual-homography",action="store_true",      help="Skip auto-homography and click corners manually")
     parser.add_argument("--output",           default=None,             help="Save result image to file path")
     parser.add_argument("--no-display",       action="store_true",      help="Headless mode — do not open Pygame window")
+    parser.add_argument("--replay-speed",     type=int,   default=3,    help="Physics frames per display frame during animation (1=real-time, 3=3× faster)")
+    parser.add_argument("--skip-summary",     action="store_true",      help="Skip the static summary window after animation")
     parser.add_argument("--verbose", "-v",    action="store_true",      help="Debug logging")
     args = parser.parse_args()
 

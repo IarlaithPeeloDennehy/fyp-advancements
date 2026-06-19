@@ -30,6 +30,8 @@ class SimulationResult:
     outcome: str                      # "pot" | "scratch" | "no_pot" | "timeout"
     wall_bounces: int = 0             # number of times white ball hit a cushion
     trajectory: List[Tuple[float, float]] = field(default_factory=list)
+    # Full per-step positions for all balls: list of {ball_id: (x,y)} snapshots
+    frame_history: List[Dict[int, Tuple[float, float]]] = field(default_factory=list)
 
 
 # ── Space construction ─────────────────────────────────────────────────────────
@@ -93,6 +95,7 @@ def run_simulation_to_completion(
     game_state: GameState,
     initial_velocity: np.ndarray,
     record_trajectory: bool = False,
+    record_frames: bool = False,
 ) -> SimulationResult:
     """
     Apply initial_velocity to white ball, run until all balls stop or a ball is potted.
@@ -109,6 +112,7 @@ def run_simulation_to_completion(
     white_potted = False
     wall_bounces = 0
     trajectory: List[Tuple[float, float]] = []
+    frame_history: List[Dict[int, Tuple[float, float]]] = []
 
     prev_white_vel = np.array(bodies[gs.white_ball_id].velocity)
 
@@ -120,6 +124,10 @@ def run_simulation_to_completion(
         if record_trajectory:
             wp = bodies[gs.white_ball_id].position
             trajectory.append((wp.x, wp.y))
+
+        # Record all ball positions for visual replay
+        if record_frames:
+            frame_history.append(_get_positions(bodies))
 
         # Detect wall bounces for the white ball
         white_body = bodies[gs.white_ball_id]
@@ -153,6 +161,7 @@ def run_simulation_to_completion(
                 outcome=outcome,
                 wall_bounces=wall_bounces,
                 trajectory=trajectory,
+                frame_history=frame_history,
             )
 
         # Check if all balls have stopped
@@ -168,6 +177,7 @@ def run_simulation_to_completion(
         outcome="timeout" if not _all_stopped(bodies) else "no_pot",
         wall_bounces=wall_bounces,
         trajectory=trajectory,
+        frame_history=frame_history,
     )
 
 
