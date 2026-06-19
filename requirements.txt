@@ -1,0 +1,11 @@
+numpy>=1.24
+opencv-python>=4.8
+pymunk>=6.5
+pygame>=2.5
+fastapi>=0.104
+uvicorn>=0.24
+python-multipart>=0.0.6
+anyio>=4.0
+Pillow>=10.0
+pytest>=7.4
+httpx>=0.25

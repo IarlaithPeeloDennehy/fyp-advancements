@@ -1,0 +1,2 @@
+[console_scripts]
+pool-ai = pool_ai.app:main

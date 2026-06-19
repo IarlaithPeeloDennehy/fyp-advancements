@@ -1,0 +1,19 @@
+Metadata-Version: 2.4
+Name: pool-ai
+Version: 1.0.0
+Requires-Python: >=3.10
+Requires-Dist: numpy>=1.24
+Requires-Dist: opencv-python>=4.8
+Requires-Dist: pymunk>=6.5
+Requires-Dist: pygame>=2.5
+Requires-Dist: fastapi>=0.104
+Requires-Dist: uvicorn>=0.24
+Requires-Dist: python-multipart>=0.0.6
+Requires-Dist: anyio>=4.0
+Requires-Dist: Pillow>=10.0
+Provides-Extra: dev
+Requires-Dist: pytest>=7.4; extra == "dev"
+Requires-Dist: httpx>=0.25; extra == "dev"
+Dynamic: provides-extra
+Dynamic: requires-dist
+Dynamic: requires-python
